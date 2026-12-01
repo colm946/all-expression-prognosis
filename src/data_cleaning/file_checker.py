@@ -1,29 +1,22 @@
 import pandas as pd
+import numpy as numpy
 
 """Strategy - restrict to primary diagnosis types."""
 
 sample_sheet_path = "/workspaces/all-expression-prognosis/data/gdc_sample_sheet.tsv"
-raw_data = "/workspaces/all-expression-prognosis/data/gdc_sample_sheet.tsv"
-
+large_parquet = "/workspaces/all-expression-prognosis/data/processed/tpm_expression_matrix.parquet"
+parquet_df = pd.read_parquet(large_parquet)
 df = pd.read_csv(sample_sheet_path, sep="\t", comment="#")
 
 def check_files():
     for file_id in df["File ID"]:
         try:
-            raw_data.find(file_id)
+            sample_sheet_path.find(file_id)
         except:
             return f"File not found - id: {file_id}"
 
 def count_patients():
-    unique_patients = []
-
-    for case_id in df["Case ID"]:
-        try:
-            unique_patients.find(case_id)
-        except:
-            unique_patients.append(case_id)
-
-    return len(unique_patients)
+    return df["Case ID"].nunique()
 
 
 def count_primary_recurrence():
@@ -40,3 +33,13 @@ def count_primary_recurrence():
             other += 1
 
     return f"P: {primary}, R: {recurrence}, O: {other}"
+
+
+def count_inf_nan():
+    nan_count = df.isna().to_numpy().sum()
+    inf_count = numpy.isinf(df.to_numpy()).sum()
+
+    print(f"Total NaNs: {nan_count}")
+    print(f"Total Inf values: {inf_count}")
+
+print(parquet_df.shape[0])

@@ -14,6 +14,12 @@ def get_gene_id(param_gene_id):
 gene_data_frames = []
 sample_sheet_df = pd.read_csv(sample_sheet_path, sep="\t", comment="#")
 
+sample_sheet_df = sample_sheet_df[sample_sheet_df["Tumor Descriptor"]!="Recurrence"]
+
+sample_sheet_df = sample_sheet_df.sort_values(by=["Case ID", "Sample ID", "File ID"], ascending=[True,True,True])
+
+sample_sheet_df = sample_sheet_df.drop_duplicates(subset=["Case ID"], keep="first")
+
 for file_id, case_id in zip(sample_sheet_df["File ID"], sample_sheet_df["Case ID"]):
     
     data_tsv = next((raw_data_path / file_id).glob("*.tsv"))
