@@ -41,5 +41,3 @@ def count_inf_nan():
 
     print(f"Total NaNs: {nan_count}")
     print(f"Total Inf values: {inf_count}")
-
-print(parquet_df.shape[0])
