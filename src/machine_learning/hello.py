@@ -25,9 +25,13 @@ raw_time = np.where(clinical_df["demographic.vital_status"]=="Alive", clinical_d
 clinical_df["demographic.time"] = pd.to_numeric(raw_time, errors="coerce")
 clinical_df = clinical_df.dropna(subset=["demographic.time"])
 
+common_patients = clinical_df.index.intersection(expression_df.index)
+clinical_df = clinical_df.loc[common_patients]
+expression_df = expression_df.loc[common_patients]
+
 raw_vital = (clinical_df["demographic.vital_status"]!="Alive").to_numpy(dtype=bool)
 
-x = clinical_df[["demographic.age_at_index", "demographic.sex_at_birth"]]
+x = pd.concat([clinical_df[["demographic.age_at_index", "demographic.sex_at_birth"]], expression_df], axis=1)
 y = Surv.from_arrays(event=raw_vital, time=clinical_df["demographic.time"])
 
 x_train, x_test, y_train, y_test = train_test_split(x, y, shuffle=True, test_size=0.2, random_state=42, stratify=raw_vital)
@@ -35,12 +39,31 @@ x_train, x_test, y_train, y_test = train_test_split(x, y, shuffle=True, test_siz
 k_fold = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
 split = k_fold.split(x_train, y_train["event"])
 
-estimator = make_pipeline(StandardScaler(), CoxPHSurvivalAnalysis())
+estimator = make_pipeline(StandardScaler(), CoxPHSurvivalAnalysis(alpha=0.1))
 
-for i, (train_index, test_index) in enumerate(split):
+clinical_columns = ["demographic.age_at_index", "demographic.sex_at_birth"]
+
+for i, (train_index, val_index) in enumerate(split):
     temp_estimator = copy.deepcopy(estimator)
 
-    temp_estimator.fit(x_train.iloc[train_index], y_train[train_index])
-    training_score = (temp_estimator.score(x_train, y_train))
+    x_fold_train, x_fold_val = x_train.iloc[train_index], x_train.iloc[val_index]
+    y_fold_train, y_fold_val = y_train[train_index], y_train[val_index]
+
+    keep_mask = (x_fold_train[expression_df.columns.to_list()]>1).mean(axis=0)>=0.1
+    passed_genes = keep_mask[keep_mask].index.tolist()
+
+    selected_columns = clinical_columns + passed_genes
+    x_fold_train = x_fold_train[selected_columns]
+    x_fold_val = x_fold_val[selected_columns]
+
+    x_fold_train_ready = pd.concat([x_fold_train[clinical_columns], np.log2(x_fold_train[passed_genes] + 1)], axis=1)
+    x_fold_val_ready = pd.concat([x_fold_val[clinical_columns], np.log2(x_fold_val[passed_genes] + 1)], axis=1)
+
+    print(f"Passing genes: {len(passed_genes)}")
+
+    temp_estimator.fit(x_fold_train_ready, y_fold_train)
+    test_score = (temp_estimator.score(x_fold_val_ready, y_fold_val))
+
+    print(f"Fold {i} | Kept {len(passed_genes)} genes | Val C-index: {test_score:.4f}")
 
 
