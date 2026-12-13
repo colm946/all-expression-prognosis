@@ -8,7 +8,7 @@ import sksurv
 from sklearn.model_selection import train_test_split
 from sklearn.model_selection import StratifiedKFold
 from sksurv.util import Surv
-from sksurv.linear_model import CoxPHSurvivalAnalysis
+from sksurv.linear_model import CoxnetSurvivalAnalysis
 from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import make_pipeline
 
@@ -39,22 +39,22 @@ x_train, x_test, y_train, y_test = train_test_split(x, y, shuffle=True, test_siz
 k_fold = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
 split = k_fold.split(x_train, y_train["event"])
 
-estimator = make_pipeline(StandardScaler(), CoxPHSurvivalAnalysis(alpha=0.1))
-
 clinical_columns = ["demographic.age_at_index", "demographic.sex_at_birth"]
 
 for i, (train_index, val_index) in enumerate(split):
-    temp_estimator = copy.deepcopy(estimator)
+
+    temp_estimator = make_pipeline(StandardScaler(), CoxnetSurvivalAnalysis(l1_ratio=0.9, alpha_min_ratio=0.01, max_iter=100000))
 
     x_fold_train, x_fold_val = x_train.iloc[train_index], x_train.iloc[val_index]
     y_fold_train, y_fold_val = y_train[train_index], y_train[val_index]
 
     keep_mask = (x_fold_train[expression_df.columns.to_list()]>1).mean(axis=0)>=0.1
-    passed_genes = keep_mask[keep_mask].index.tolist()
+    expressed_genes = keep_mask[keep_mask].index.tolist()
+    
+    x_train_log = np.log2(x_fold_train[expressed_genes] + 1)
+    passed_genes = x_train_log.var(axis=0).sort_values(ascending=False).head(2000).index.tolist()
 
     selected_columns = clinical_columns + passed_genes
-    x_fold_train = x_fold_train[selected_columns]
-    x_fold_val = x_fold_val[selected_columns]
 
     x_fold_train_ready = pd.concat([x_fold_train[clinical_columns], np.log2(x_fold_train[passed_genes] + 1)], axis=1)
     x_fold_val_ready = pd.concat([x_fold_val[clinical_columns], np.log2(x_fold_val[passed_genes] + 1)], axis=1)
@@ -64,6 +64,8 @@ for i, (train_index, val_index) in enumerate(split):
     temp_estimator.fit(x_fold_train_ready, y_fold_train)
     test_score = (temp_estimator.score(x_fold_val_ready, y_fold_val))
 
-    print(f"Fold {i} | Kept {len(passed_genes)} genes | Val C-index: {test_score:.4f}")
+    coxnet = temp_estimator[-1]
 
+    n_nonzero = (coxnet.coef_[-1] != 0).sum()
+    print(f"Fold {i} | Kept {len(passed_genes)} genes -> {n_nonzero} non-zero | Val C-index: {test_score:.4f}")
 
