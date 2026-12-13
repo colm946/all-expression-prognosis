@@ -41,6 +41,7 @@ split = k_fold.split(x_train, y_train["event"])
 
 clinical_columns = ["demographic.age_at_index", "demographic.sex_at_birth"]
 
+all_lists = []
 for i, (train_index, val_index) in enumerate(split):
 
     temp_estimator = make_pipeline(StandardScaler(), CoxnetSurvivalAnalysis(l1_ratio=0.9, alpha_min_ratio=0.01, max_iter=100000))
@@ -59,13 +60,26 @@ for i, (train_index, val_index) in enumerate(split):
     x_fold_train_ready = pd.concat([x_fold_train[clinical_columns], np.log2(x_fold_train[passed_genes] + 1)], axis=1)
     x_fold_val_ready = pd.concat([x_fold_val[clinical_columns], np.log2(x_fold_val[passed_genes] + 1)], axis=1)
 
-    print(f"Passing genes: {len(passed_genes)}")
 
     temp_estimator.fit(x_fold_train_ready, y_fold_train)
+
     test_score = (temp_estimator.score(x_fold_val_ready, y_fold_val))
 
     coxnet = temp_estimator[-1]
+    used = coxnet.coef_[:,-1] != 0
+    names = x_fold_train_ready.columns[used]
 
-    n_nonzero = (coxnet.coef_[-1] != 0).sum()
-    print(f"Fold {i} | Kept {len(passed_genes)} genes -> {n_nonzero} non-zero | Val C-index: {test_score:.4f}")
+    gene_names = [g for g in names if g not in clinical_columns]
+    all_lists.append(set(gene_names))
+    #print(f"Fold {i} | Kept {len(passed_genes)} genes -> {n_nonzero} non-zero | Val C-index: {test_score:.4f}")
 
+from collections import Counter
+
+counts = Counter()
+for s in all_lists:
+    for g in s:
+        counts[g] += 1
+
+for k in [5, 4, 3]:
+    n = sum(1 for g, c in counts.items() if c >= k)
+    print(f"Genes in >={k}/5 folds: {n}")
